@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -164,13 +165,19 @@ def build_multipart(
     return f"multipart/form-data; boundary={boundary}", b"".join(parts)
 
 
+def instance_url(account_id: str, instance: str, namespace: str, route: str) -> str:
+    """The ONE route builder for the instance: `items` (upload) and `search`
+    (bench) both come from here, so the two can never address different indexes."""
+    return (
+        f"{API_BASE}/accounts/{account_id}/ai-search/namespaces/{namespace}"
+        f"/instances/{instance}/{route}"
+    )
+
+
 def items_url(
     account_id: str, instance: str, namespace: str = DEFAULT_NAMESPACE
 ) -> str:
-    return (
-        f"{API_BASE}/accounts/{account_id}/ai-search/namespaces/{namespace}"
-        f"/instances/{instance}/items"
-    )
+    return instance_url(account_id, instance, namespace, "items")
 
 
 def _retry_after(exc: urllib.error.HTTPError, fallback: float) -> float:
@@ -280,10 +287,142 @@ def resolve_account(env: dict[str, str] | None = None) -> str:
     return account
 
 
+class SearchError(RuntimeError):
+    """A search call that did not return a result. Never scored as 0: a bench
+    run that cannot reach the index must fail, not report a regression."""
+
+
+def search(
+    query: str,
+    *,
+    url: str,
+    token: str,
+    corpus: str = DEFAULT_CORPUS,
+    timeout: int = 30,
+    opener: Callable = urllib.request.urlopen,
+) -> tuple[float, str]:
+    """The top-1 hit for `query`, filtered to `corpus`: (score, title).
+
+    AI Search embeds the query server-side with the same pinned model it
+    embedded the items with, so this measures exactly what every other caller
+    of the instance gets. `score` is AI Search's 0-1 relevance (hybrid vector +
+    keyword), NOT cosine. No hit is (0.0, "(no hit)"); an API error raises.
+    """
+    payload = {
+        "query": query,
+        "ai_search_options": {
+            "retrieval": {"max_num_results": 1, "filters": {"corpus": corpus}}
+        },
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+        },
+    )
+    try:
+        with opener(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = exc.read().decode("utf-8", errors="replace")[:300]
+        except Exception:  # noqa: BLE001 - a body we cannot read is just absent
+            detail = ""
+        raise SearchError(f"HTTP {exc.code}: {detail}") from None
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise SearchError(f"network: {exc}") from None
+    try:
+        doc = json.loads(raw)
+    except json.JSONDecodeError:
+        raise SearchError(f"non-JSON response: {raw[:200]}") from None
+    if doc.get("success") is not True:
+        raise SearchError(f"success=false: {json.dumps(doc.get('errors'))[:300]}")
+    chunks = (doc.get("result") or {}).get("chunks") or []
+    top = chunks[0] if chunks else {}
+    item = top.get("item") or {}
+    title = (item.get("metadata") or {}).get("title") or item.get("key") or "(no hit)"
+    return float(top.get("score") or 0), title
+
+
+def score3(score: float) -> str:
+    """Three decimals, half away from zero, trailing zeros dropped (0.7, 1):
+    the format the shell bench printed, so old and new runs compare by eye."""
+    return f"{math.floor(score * 1000 + 0.5) / 1000:g}"
+
+
+BASELINE_RE = re.compile(r"^#\s*ai-search-baseline:\s*mean\s+([0-9.]+)")
+
+
+def bench_main(argv: list[str]) -> int:
+    """`ingest bench <collection> [probe-file]`: the top-1 hit per probe query,
+    then the mean, and its delta against the probe file's recorded
+    `# ai-search-baseline: mean X` line when there is one.
+
+    Both collections share corpus=web, so a probe can land on the OTHER
+    collection's page: read the title, not just the number.
+    """
+    ap = argparse.ArgumentParser(prog="ingest bench", description=bench_main.__doc__)
+    ap.add_argument("collection", help="names the probe file probes/<collection>.txt")
+    ap.add_argument("probe_file", nargs="?", help="override the probe file")
+    ap.add_argument("--corpus", default=DEFAULT_CORPUS)
+    ap.add_argument("--instance", default=DEFAULT_INSTANCE)
+    ap.add_argument("--namespace", default=DEFAULT_NAMESPACE)
+    args = ap.parse_args(argv)
+    probes = args.probe_file or f"probes/{args.collection}.txt"
+
+    try:
+        url = instance_url(resolve_account(), args.instance, args.namespace, "search")
+        token = resolve_token()
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    baseline = None
+    queries: list[str] = []
+    with open(probes, encoding="utf-8") as fh:
+        for line in fh:
+            q = line.rstrip("\n")
+            m = BASELINE_RE.match(q)
+            if m:
+                baseline = float(m.group(1))
+            if q and not q.startswith("#"):
+                queries.append(q)
+
+    total = 0.0
+    for q in queries:
+        try:
+            score, title = search(q, url=url, token=token, corpus=args.corpus)
+        except SearchError as exc:
+            print(f"error: {exc}  (query: {q})", file=sys.stderr)
+            return 1
+        shown = score3(score)
+        print(f"  {shown}  {title}\n      {q}")
+        total += float(shown)
+    if queries:
+        mean = total / len(queries)
+        line = f"\n  mean top-1 = {mean:.3f} over {len(queries)} probes"
+        if baseline is not None:
+            line += f"  (baseline {baseline:.3f}, delta {mean - baseline:+.3f})"
+        print(line)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     # Line-buffer stdout: Python block-buffers a pipe, so a long or stuck run
-    # would otherwise look like it produced NOTHING.
-    sys.stdout.reconfigure(line_buffering=True)
+    # would otherwise look like it produced NOTHING. (A test's StringIO has no
+    # reconfigure and needs none.)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
+
+    # A reserved first word, ahead of the ingest parser, so every existing
+    # `ingest <url>...` / `--url-file` invocation stays byte-for-byte valid.
+    if argv[:1] == ["bench"]:
+        return bench_main(argv[1:])
 
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter

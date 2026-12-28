@@ -278,6 +278,123 @@ def main() -> int:
             if v is not None:
                 os.environ[k] = v
 
+    # 9. search / bench: ONE route builder for upload and search, and an API
+    #    error fails the run instead of scoring 0.
+    check(
+        "route: search and items share instance_url",
+        ingest.items_url("a", "rag")
+        == ingest.instance_url("a", "rag", "default", "items")
+        and ingest.instance_url("a", "rag", "default", "search").endswith(
+            "/accounts/a/ai-search/namespaces/default/instances/rag/search"
+        ),
+    )
+    hit = {
+        "success": True,
+        "result": {
+            "chunks": [
+                {"score": 0.73049, "item": {"key": "k", "metadata": {"title": "T"}}}
+            ]
+        },
+    }
+    opener, calls = scripted_opener([hit])
+    got = ingest.search("q", url="https://x/search", token="tok", opener=opener)
+    sent = json.loads(calls[0].data)
+    check("search: top-1 score and title", got == (0.73049, "T"), str(got))
+    check(
+        "search: filters on corpus, asks for one result",
+        sent["ai_search_options"]["retrieval"]
+        == {"max_num_results": 1, "filters": {"corpus": "web"}},
+        str(sent),
+    )
+    opener, _ = scripted_opener([{"success": True, "result": {"chunks": []}}])
+    check(
+        "search: no hit is (0, '(no hit)')",
+        ingest.search("q", url="https://x/search", token="t", opener=opener)
+        == (0.0, "(no hit)"),
+    )
+    opener, _ = scripted_opener(
+        [{"success": True, "result": {"chunks": [{"score": 1, "item": {"key": "k"}}]}}]
+    )
+    check(
+        "search: falls back to the item key for a title",
+        ingest.search("q", url="https://x/search", token="t", opener=opener)
+        == (1.0, "k"),
+    )
+    for name, step in (
+        ("HTTP 403", http_error(403)),
+        ("success=false", {"success": False, "errors": [{"code": 1}]}),
+    ):
+        opener, _ = scripted_opener([step])
+        try:
+            ingest.search(
+                "q", url="https://x/search", token="tok-secret", opener=opener
+            )
+            check(f"search: {name} raises SearchError", False)
+        except ingest.SearchError as exc:
+            check(
+                f"search: {name} raises SearchError without the token",
+                "tok-secret" not in str(exc),
+                str(exc),
+            )
+    check(
+        "score3: the shell bench's format (half up, trailing zeros dropped)",
+        [ingest.score3(s) for s in (0.7305, 1.0, 0.7, 0.0)]
+        == ["0.731", "1", "0.7", "0"],
+        str([ingest.score3(s) for s in (0.7305, 1.0, 0.7, 0.0)]),
+    )
+
+    import contextlib
+    import io
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        probe = os.path.join(d, "p.txt")
+        with open(probe, "w", encoding="utf-8") as fh:
+            fh.write("# header\n# ai-search-baseline: mean 0.500 (test)\n\nq1\nq2\n")
+        seen: list[tuple[str, str]] = []
+        real_search = ingest.search
+        saved = {k: os.environ.get(k) for k in (ingest.TOKEN_ENV, ingest.ACCOUNT_ENV)}
+        os.environ[ingest.TOKEN_ENV], os.environ[ingest.ACCOUNT_ENV] = "tok", "acct"
+        try:
+            ingest.search = lambda q, **k: seen.append((q, k["url"])) or (0.6004, "P")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = ingest.main(["bench", "c", probe])
+            check(
+                "bench: skips comments and blanks, hits the search route",
+                rc == 0
+                and [q for q, _ in seen] == ["q1", "q2"]
+                and seen[0][1].endswith("/instances/rag/search"),
+                f"rc={rc} seen={seen}",
+            )
+            check(
+                "bench: mean and delta against the recorded baseline",
+                "mean top-1 = 0.600 over 2 probes  (baseline 0.500, delta +0.100)"
+                in out.getvalue(),
+                out.getvalue(),
+            )
+
+            def boom(q, **k):
+                raise ingest.SearchError("HTTP 500: x")
+
+            ingest.search = boom
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(
+                io.StringIO()
+            ):
+                rc = ingest.main(["bench", "c", probe])
+            check("bench: an API error exits 1, never scores 0", rc == 1, f"rc={rc}")
+            del os.environ[ingest.ACCOUNT_ENV]
+            with contextlib.redirect_stderr(io.StringIO()):
+                rc = ingest.main(["bench", "c", probe])
+            check("bench: missing CF_ACCOUNT_ID exits 2", rc == 2, f"rc={rc}")
+        finally:
+            ingest.search = real_search
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
     print()
     if FAILURES:
         print(f"{len(FAILURES)} FAILED: {', '.join(FAILURES)}")

@@ -96,17 +96,13 @@
           repoKit = {
             # ONE list: the devShell AND `toolchain-complete` both read it.
             devPackages = [
-              python # python3 + trafilatura
-              pkgs.curl # bench.sh — the AI Search search call
-              pkgs.jq # bench.sh — builds the request, reads the result
+              python # python3 + trafilatura (ingest.py, including `bench`)
             ];
             # Binaries this repo's own scripts and CI shell out to. A PACKAGE name
             # is not a BINARY name (`python3.withPackages` ships `python3`) — that
             # map is what `toolchain-complete` guards.
             requiredBins = [
-              "python3" # ingest.py, test_ingest.py
-              "curl" # bench.sh
-              "jq" # bench.sh
+              "python3" # ingest.py, test_ingest.py, bench.sh
             ];
           };
 
