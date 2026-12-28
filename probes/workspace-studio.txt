@@ -1,8 +1,17 @@
 # Retrieval probes for the `workspace-studio` collection.
 #
+# ai-search-baseline: mean 0.703 (2026-12-28, `ingest bench`, the live items as ingested)
+# AI SEARCH BASELINE, 2026-12-28: AI Search's 0-1 relevance (hybrid), NOT cosine.
+# `bench` prints its delta against the line above. Per probe, in file order:
+#   0.731 Validate an input variable    0.675 Event objects
+#   0.692 Update and manage steps with versions    0.708 Build a configuration card
+#   0.624 Pass data between steps with an output variable    0.785 Google Picker
+# Probe 5 now lands on the output-variables page (it hit Build a step under pgvector).
+# Measured before any re-ingest with trafilatura 2.4.0, which drops the
+# " | Google for Developers" title suffix: a re-ingest changes titles, so re-bench after it.
+#
 # 2026-11-19: the corpus moved from local pgvector to Cloudflare AI Search. Every
-# baseline below is a pgvector COSINE score and does not carry over; the first
-# ./bench.sh run against AI Search sets the new baseline — record it here.
+# baseline below is a pgvector COSINE score and does not carry over.
 #
 # A fixed query set is the only way a retrieval regression is visible: changes to
 # extraction, chunking or embedding do not show up in a diff. Run these before and

@@ -406,7 +406,9 @@ def bench_main(argv: list[str]) -> int:
         mean = total / len(queries)
         line = f"\n  mean top-1 = {mean:.3f} over {len(queries)} probes"
         if baseline is not None:
-            line += f"  (baseline {baseline:.3f}, delta {mean - baseline:+.3f})"
+            # `+ 0.0` turns a rounded -0.0 into 0.0, so no change prints "+0.000".
+            delta = round(mean - baseline, 3) + 0.0
+            line += f"  (baseline {baseline:.3f}, delta {delta:+.3f})"
         print(line)
     return 0
 

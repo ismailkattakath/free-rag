@@ -57,6 +57,9 @@ CF_ACCOUNT_ID=<account id> nix run .#ingest -- https://example.com/docs/page
 
 # contract tests (no network: urllib and the Keychain call are stubbed)
 nix develop --command python3 test_ingest.py
+
+# retrieval bench against the live instance: run before AND after an extraction change
+CF_ACCOUNT_ID=<account id> nix develop --command ./bench.sh workspace-studio
 ```
 
 `nix run .#ingest -- --help` lists every flag. Each collection is a source list in

@@ -1,7 +1,10 @@
 # Retrieval probes for the `nix-darwin` collection.
+# ai-search-baseline: mean 0.705 (2026-12-28, `ingest bench`, the live items as ingested)
+# AI SEARCH BASELINE, 2026-12-28: AI Search's 0-1 relevance (hybrid), NOT cosine.
+# `bench` prints its delta against the line above. Per probe, in file order:
+#   0.704  0.727  0.656  1  0.615  0.529   (every hit: nix-darwin Configuration Options)
 # 2026-11-19: the corpus moved from local pgvector to Cloudflare AI Search. Every
-# baseline below is a pgvector COSINE score and does not carry over; the first
-# ./bench.sh run against AI Search sets the new baseline — record it here.
+# baseline below is a pgvector COSINE score and does not carry over.
 # Baseline 2026-09-29, chunk size 900/150 (the rag skill's default), 511 chunks:
 #   0.606  0.729  0.741  0.719  0.597  0.613   mean 0.667
 #

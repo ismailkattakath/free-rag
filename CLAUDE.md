@@ -12,26 +12,13 @@ restated**, because a second copy of a rule is exactly what that rule forbids.
 
 ## Commands
 
-```bash
-# dry run — fetch, extract, print each item key and size, upload NOTHING. Do this first.
-# Needs no credentials.
-nix run .#ingest -- --url-file sources/workspace-studio.txt --dry-run
+**The commands live in [README.md § Usage](README.md#usage)** (dry run, ingest, parallel
+ingest, contract tests, bench), not here, so there is one copy. Two rules on top:
 
-# real ingest (idempotent: the key comes from the URL and an upload is an upsert)
-CF_ACCOUNT_ID=<account id> nix run .#ingest -- --url-file sources/workspace-studio.txt
-
-# ad-hoc URLs, another instance
-CF_ACCOUNT_ID=<account id> nix run .#ingest -- https://example.com/docs/a --instance rag
-
-# contract tests (there is no test runner — the file IS the suite; no network)
-nix develop --command python3 test_ingest.py
-
-# retrieval benchmark against the live instance — run before AND after an extract change
-CF_ACCOUNT_ID=<account id> nix develop --command ./bench.sh workspace-studio
-```
-
-`nix develop` is the shell for anything ad-hoc; `ingest.py` is not runnable under a bare
-`python3` (trafilatura comes from the flake).
+- **Dry-run first** (`--dry-run` needs no credentials and uploads nothing).
+- **`nix develop` is the shell for anything ad-hoc.** `ingest.py` is not runnable under a bare
+  `python3` (trafilatura comes from the flake). `test_ingest.py` is the whole suite; there is
+  no test runner.
 
 ## Architecture
 
@@ -77,15 +64,14 @@ derived it, so the list is reproducible rather than hand-maintained.
 ## Verifying a change
 
 **Retrieval quality is the only thing that matters here, and it is invisible in a diff.** After
-touching extraction: re-ingest, then
-
-```bash
-CF_ACCOUNT_ID=<account id> nix develop --command ./bench.sh workspace-studio
-```
-
+touching extraction (a flake.lock bump that moves trafilatura counts): re-ingest, run the
+bench ([how-to § Benchmark retrieval](docs/how-to/add-a-collection.md#benchmark-retrieval)),
 and compare the score AND the page each probe lands on with the previous run. A score that
 barely moves while the page changes is still a regression.
 
-**The baselines in `probes/*.txt` are pgvector cosine scores from before 2026-11-19** and do not
-carry over: AI Search reports its own 0–1 relevance. The first `bench.sh` run against the
-instance sets the new baseline; record it at the top of each probe file.
+**Each probe file's `# ai-search-baseline: mean X` line is the AI Search baseline**
+(recorded 2026-12-28), and `bench` prints its delta. The older numbers in `probes/*.txt` are
+pgvector cosine scores and do not compare. Update the line when a change is accepted.
+
+**Search and upload share one route builder and one token path** (`instance_url()`,
+`resolve_token()` in `ingest.py`); `bench.sh` is a shim for `ingest.py bench`. Keep it that way.

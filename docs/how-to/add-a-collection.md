@@ -31,7 +31,8 @@ CF_ACCOUNT_ID=<account id> nix run .#ingest -- --url-file sources/<name>.txt
 ## Benchmark retrieval
 
 Retrieval quality is invisible in a diff. `probes/<name>.txt` holds a fixed query set, and
-`bench.sh` reports the top AI Search hit for each query against the live instance:
+`bench.sh` (a shim for `ingest.py bench`) reports the top AI Search hit for each query
+against the live instance:
 
 ```bash
 CF_ACCOUNT_ID=<account id> nix develop --command ./bench.sh <name>
@@ -42,7 +43,8 @@ lands on. A score that barely moves while the page changes is still a regression
 
 - **`bench.sh` scores are not the old cosine scores.** AI Search reports its own 0–1 relevance
   (hybrid vector + keyword). The pgvector baselines recorded in `probes/*.txt` before the move
-  to AI Search do not carry over. The first run against AI Search sets the new baseline: record
-  it at the top of the probe file.
+  to AI Search do not carry over.
+- **The baseline is a `# ai-search-baseline: mean X` line in the probe file;** `bench` prints
+  the delta against it. A new collection's first run sets it: add the line.
 - **Every collection shares `corpus=web`,** so a probe can land on another collection's page.
   Read the title, not just the number.
