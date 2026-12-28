@@ -36,6 +36,19 @@
           year = "2026";
           holder = "Ismail Kattakath";
         };
+        # The kit's baseline (Nix links, direnv, .env, .DS_Store) plus this repo's Python.
+        gitignore = {
+          enable = true;
+          extra = ''
+            __pycache__/
+            *.pyc
+          '';
+        };
+        # .claude/settings.json with the fleet's attribution block.
+        claude.enable = true;
+        # The repo-shape check: CLAUDE.md, attribution, LICENSE, the shared CI jobs and
+        # kattakath/.github pins at most one release behind (repo-kit v1.0.0).
+        shape.enable = true;
       };
 
       perSystem =

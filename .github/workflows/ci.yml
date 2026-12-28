@@ -1,30 +1,25 @@
-# CI for the ingestion pipeline.
+# CI for the ingestion pipeline, on the fleet's shared shape (repo-kit template ci.yml).
 #
 # WHAT THIS CAN AND CANNOT CHECK, stated up front so nobody reads a green tick
 # as more than it is:
 #
-#   CAN  — the flake evaluates, the ingest app builds, and the ingest contract
-#          tests pass: the item key matches the corpus export byte for byte, the
-#          body format, the multipart upload and its retry policy. They are
-#          pure-Python, stub the network, and need no services or secrets.
+#   CAN  — the flake evaluates and every flake check builds on both Linux arches:
+#          the ingest app (shellcheck at build time), `project-gate` (the ingest
+#          contract suite: item key byte for byte, body format, multipart upload,
+#          retry policy; pure Python, network stubbed), treefmt, the generated
+#          files' drift checks and `repo-shape`. All through the ONE shared
+#          nix-flake-check reusable, so there is no second local copy of that gate.
 #
 #   CANNOT — retrieval quality, or a real upload. Both need the private AI
 #          Search instance and a scoped Cloudflare token, which CI does not hold
 #          on purpose. The benchmark stays a local gate (CLAUDE.md § Verifying a
 #          change) and this file does not pretend otherwise.
-#
-# CONVENTIONS COPIED, NOT INVENTED: action SHAs pinned with a version comment,
-# DeterminateSystems/determinate-nix-action, least-privilege permissions,
-# cancel-in-progress concurrency, and the "stage tree" step — all follow
-# kattakath/nix-config's .github/workflows, which is the precedent this fleet
-# already runs on.
 name: ci
 
 # ONE REQUIRED CHECK: `gate` (shared, kattakath/.github). It always runs and asserts
 # that every job it `needs` ended EXACTLY as this event expects, so a skipped job can
 # never pass for a green one ("A job that is skipped will report its status as
-# Success", GitHub docs). `check` runs on every PR here: this repo is owned by a
-# personal account, so GitHub offers it no merge queue and QUEUE_ENABLED stays unset.
+# Success", GitHub docs).
 on:
   # The owner lands by direct push to main, so CI runs there too (the drift checks included).
   push:
@@ -43,64 +38,44 @@ permissions:
   contents: read
 
 jobs:
+  # gitleaks over all history, through the ONE shared reusable (kattakath/.github gitleaks.yml).
+  gitleaks:
+    uses: kattakath/.github/.github/workflows/gitleaks.yml@840fc2eb3b0fd704ce0ed50a8ff8a7643dafff3a # v1.2.3
+
+  # Every flake check on both Linux arches (kattakath/.github nix-flake-check.yml).
+  flake-check:
+    uses: kattakath/.github/.github/workflows/nix-flake-check.yml@840fc2eb3b0fd704ce0ed50a8ff8a7643dafff3a # v1.2.3
+
   # THE ONLY REQUIRED CHECK. Its job id is part of the ruleset; never rename it or
   # give it a `name:`.
   gate:
     if: ${{ !cancelled() }}
-    needs: [check, flake-check]
+    needs: [gitleaks, flake-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      # `expect` holds a deliberate SECOND copy of `check`'s `if:`. If the two
-      # copies drift, gate goes red, so a bad edit fails closed.
-      - uses: kattakath/.github/actions/gate@3d5ad5b9e04c853dbb0d82446255c9ef9230332a
+      # Fails when a commit in this event's range carries AI attribution. Here, not in a
+      # local hook, because Codespaces pushes and squash merges skip every local hook.
+      - uses: ismailkattakath/repo-kit/actions/no-ai-trailer@9edbc53771407313ea60dbb517817d410fd434ac # v1.0.0
+      - if: ${{ !cancelled() }}
+        uses: kattakath/.github/actions/gate@840fc2eb3b0fd704ce0ed50a8ff8a7643dafff3a # v1.2.3
         with:
           needs: ${{ toJSON(needs) }}
-          expect: >-
-            {"check": ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || vars.QUEUE_ENABLED != 'true' }}, "flake-check": true}
+          expect: '{"gitleaks": true, "flake-check": true}'
 
-  check:
-    name: flake + contract tests
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || vars.QUEUE_ENABLED != 'true'
+  # Extraction is the layer most likely to break without any code change, because it
+  # depends on a third party's HTML. A dry run uploads nothing and needs no credentials;
+  # it just proves pages still yield an article body.
+  #
+  # ADVISORY ON PURPOSE, and outside `gate`'s needs: it reaches the public internet, so
+  # a network blip or an upstream redesign would otherwise fail a change that touched
+  # nothing. It is a signal to read, not a gate to satisfy. The build and the contract
+  # suite it used to repeat are `flake-check`'s (checks.ingest, checks.project-gate).
+  smoke:
+    name: extraction smoke test (advisory)
     runs-on: ubuntu-24.04
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       - uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
-
-      # Flakes evaluate the GIT TREE, not the working directory, so anything
-      # untracked is invisible to every nix command below. Staging first is what
-      # makes a PR that adds a file actually get checked.
-      - name: Stage tree (git purity)
-        run: git add -A
-
-      - name: Evaluate the flake
-        run: nix flake check --no-build
-
-      - name: Build the ingest app
-        run: nix build .#ingest --no-link --print-out-paths
-
-      # The real gate. The key test is the one that matters most: a key that
-      # drifts by one byte makes a re-ingest ADD a duplicate item instead of
-      # replacing the page.
-      - name: Ingest contract tests
-        run: nix develop --command python3 test_ingest.py
-
-      # Extraction is the layer most likely to break without any code change,
-      # because it depends on a third party's HTML. A dry run uploads nothing and
-      # needs no credentials; it just proves pages still yield an article body.
-      #
-      # NON-BLOCKING ON PURPOSE: this reaches the public internet, so a network
-      # blip or an upstream redesign would otherwise fail a PR that changed
-      # nothing. It is a signal to read, not a gate to satisfy.
-      - name: Extraction smoke test (advisory)
-        continue-on-error: true
-        run: |
-          nix run .#ingest -- \
-            https://developers.google.com/workspace/add-ons/studio --dry-run
-
-  # Every flake check on both Linux arches, through the ONE shared reusable workflow
-  # (kattakath/.github nix-flake-check.yml): the devShell's toolchain, treefmt, project-gate and each
-  # generated file's drift check (files:<path>).
-  flake-check:
-    uses: kattakath/.github/.github/workflows/nix-flake-check.yml@cad98392a903fd89ec732ea116f38ec871e38ac0 # main
+      - run: nix run .#ingest -- https://developers.google.com/workspace/add-ons/studio --dry-run
