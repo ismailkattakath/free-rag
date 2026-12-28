@@ -402,14 +402,26 @@ def bench_main(argv: list[str]) -> int:
         shown = score3(score)
         print(f"  {shown}  {title}\n      {q}")
         total += float(shown)
-    if queries:
-        mean = total / len(queries)
-        line = f"\n  mean top-1 = {mean:.3f} over {len(queries)} probes"
-        if baseline is not None:
-            # `+ 0.0` turns a rounded -0.0 into 0.0, so no change prints "+0.000".
-            delta = round(mean - baseline, 3) + 0.0
-            line += f"  (baseline {baseline:.3f}, delta {delta:+.3f})"
+    # NO VACUOUS PASS: a bench with nothing to compare against is not a check.
+    # With no probes, or no recorded baseline, exit 3 (after printing the scores,
+    # so a new collection's first run still yields the line to record).
+    if not queries:
+        print(f"error: {probes} holds no probe queries", file=sys.stderr)
+        return 3
+    mean = total / len(queries)
+    line = f"\n  mean top-1 = {mean:.3f} over {len(queries)} probes"
+    if baseline is None:
         print(line)
+        print(
+            f"error: {probes} records no baseline; nothing to compare against. "
+            f"Review the hits above, then add the line "
+            f"`# ai-search-baseline: mean {mean:.3f} (<date>)`",
+            file=sys.stderr,
+        )
+        return 3
+    # `+ 0.0` turns a rounded -0.0 into 0.0, so no change prints "+0.000".
+    delta = round(mean - baseline, 3) + 0.0
+    print(f"{line}  (baseline {baseline:.3f}, delta {delta:+.3f})")
     return 0
 
 

@@ -374,6 +374,30 @@ def main() -> int:
                 out.getvalue(),
             )
 
+            # No vacuous pass: without a recorded baseline (or without probes)
+            # the bench exits 3, still printing the scores a first run records.
+            bare = os.path.join(d, "bare.txt")
+            with open(bare, "w", encoding="utf-8") as fh:
+                fh.write("# header, no baseline line\nq1\n")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = ingest.main(["bench", "c", bare])
+            check(
+                "bench: no recorded baseline exits 3, printing the line to record",
+                rc == 3
+                and "mean top-1 = 0.600 over 1 probes" in out.getvalue()
+                and "# ai-search-baseline: mean 0.600" in err.getvalue(),
+                f"rc={rc} out={out.getvalue()!r} err={err.getvalue()!r}",
+            )
+            empty = os.path.join(d, "empty.txt")
+            with open(empty, "w", encoding="utf-8") as fh:
+                fh.write("# ai-search-baseline: mean 0.500\n\n")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(
+                io.StringIO()
+            ):
+                rc = ingest.main(["bench", "c", empty])
+            check("bench: a probe file with no queries exits 3", rc == 3, f"rc={rc}")
+
             def boom(q, **k):
                 raise ingest.SearchError("HTTP 500: x")
 

@@ -45,6 +45,7 @@ lands on. A score that barely moves while the page changes is still a regression
   (hybrid vector + keyword). The pgvector baselines recorded in `probes/*.txt` before the move
   to AI Search do not carry over.
 - **The baseline is a `# ai-search-baseline: mean X` line in the probe file;** `bench` prints
-  the delta against it. A new collection's first run sets it: add the line.
+  the delta against it. Without that line, `bench` prints the scores and then **exits 3**
+  (no vacuous pass): review a new collection's first run, then add the line it names.
 - **Every collection shares `corpus=web`,** so a probe can land on another collection's page.
   Read the title, not just the number.
