@@ -45,9 +45,10 @@ jobs="${2:-4}"
 workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
 
-# Strip comments and blanks once, here, so the shards are pure URL lists and a
-# worker never has to re-implement the parsing.
-grep -vE '^\s*(#|$)' "$urlfile" >"$workdir/all.txt"
+# ingest.py owns the url-file grammar (comments, blanks, whitespace, duplicates):
+# shard ITS parsed list, so this script and a single-worker run can never disagree
+# on which lines are URLs.
+nix run .#ingest -- list-urls "$urlfile" >"$workdir/all.txt"
 total=$(wc -l <"$workdir/all.txt" | tr -d ' ')
 [ "$total" -gt 0 ] || {
   echo "no URLs in $urlfile" >&2

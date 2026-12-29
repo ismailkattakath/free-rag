@@ -278,6 +278,33 @@ def main() -> int:
             if v is not None:
                 os.environ[k] = v
 
+    # 8b. ONE url-file grammar (ingest-parallel.sh shards `list-urls` output):
+    #     indented comments are comments, whitespace goes, duplicates go.
+    import contextlib
+    import io
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "s.txt")
+        with open(src, "w", encoding="utf-8") as fh:
+            fh.write(
+                "# header\n  # indented comment\n\nhttps://a/x  \n\thttps://b/y\nhttps://a/x\n"
+            )
+        want = ["https://a/x", "https://b/y"]
+        check(
+            "url file: indented comments, blanks, whitespace, duplicates",
+            ingest.read_url_file(src) == want,
+            str(ingest.read_url_file(src)),
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = ingest.main(["list-urls", src])
+        check(
+            "list-urls prints exactly the parsed list",
+            rc == 0 and out.getvalue().splitlines() == want,
+            f"rc={rc} out={out.getvalue()!r}",
+        )
+
     # 9. search / bench: ONE route builder for upload and search, and an API
     #    error fails the run instead of scoring 0.
     check(
@@ -342,10 +369,6 @@ def main() -> int:
         == ["0.731", "1", "0.7", "0"],
         str([ingest.score3(s) for s in (0.7305, 1.0, 0.7, 0.0)]),
     )
-
-    import contextlib
-    import io
-    import tempfile
 
     with tempfile.TemporaryDirectory() as d:
         probe = os.path.join(d, "p.txt")

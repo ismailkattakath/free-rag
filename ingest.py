@@ -425,6 +425,16 @@ def bench_main(argv: list[str]) -> int:
     return 0
 
 
+def read_url_file(path: str) -> list[str]:
+    """THE grammar of sources/*.txt, in one place: one URL per line; blank lines
+    and `#` comments (indented ones too) are skipped; surrounding whitespace is
+    dropped; duplicates keep their first position. ingest-parallel.sh shards the
+    output of `ingest list-urls`, so it never re-implements this."""
+    with open(path, encoding="utf-8") as fh:
+        lines = (ln.strip() for ln in fh)
+        return list(dict.fromkeys(ln for ln in lines if ln and not ln.startswith("#")))
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     # Line-buffer stdout: Python block-buffers a pipe, so a long or stuck run
@@ -437,6 +447,14 @@ def main(argv: list[str] | None = None) -> int:
     # `ingest <url>...` / `--url-file` invocation stays byte-for-byte valid.
     if argv[:1] == ["bench"]:
         return bench_main(argv[1:])
+    # `ingest list-urls <file>`: the parsed URL list, one per line (for sharding).
+    if argv[:1] == ["list-urls"]:
+        if len(argv) != 2:
+            print("usage: ingest list-urls <url-file>", file=sys.stderr)
+            return 2
+        for url in read_url_file(argv[1]):
+            print(url)
+        return 0
 
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -464,8 +482,7 @@ def main(argv: list[str] | None = None) -> int:
 
     urls = list(args.urls)
     if args.url_file:
-        with open(args.url_file, encoding="utf-8") as fh:
-            urls += [ln.strip() for ln in fh if ln.strip() and not ln.startswith("#")]
+        urls += read_url_file(args.url_file)
     urls = list(dict.fromkeys(urls))  # de-duplicate, preserving order
     if not urls:
         ap.error("no URLs given")
