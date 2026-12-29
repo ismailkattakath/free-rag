@@ -21,22 +21,15 @@ Re-probe for each new source.
 
 ## Ingest it
 
-Dry-run first, then upload:
-
-```bash
-nix run .#ingest -- --url-file sources/<name>.txt --dry-run
-CF_ACCOUNT_ID=<account id> nix run .#ingest -- --url-file sources/<name>.txt
-```
+Dry-run first, then upload, with the dry-run and ingest commands in
+[README § Usage](../../README.md#usage), pointed at `sources/<name>.txt`.
 
 ## Benchmark retrieval
 
 Retrieval quality is invisible in a diff. `probes/<name>.txt` holds a fixed query set, and
 `bench.sh` (a shim for `ingest.py bench`) reports the top AI Search hit for each query
-against the live instance:
-
-```bash
-CF_ACCOUNT_ID=<account id> nix develop --command ./bench.sh <name>
-```
+against the live instance. The command is the bench line in
+[README § Usage](../../README.md#usage), with `<name>` as its argument.
 
 Run it before and after any change to extraction. Compare the score **and** the page each probe
 lands on. A score that barely moves while the page changes is still a regression.
