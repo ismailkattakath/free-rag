@@ -1,0 +1,93 @@
+name: bump-ai-search-contract
+
+# Moves flake.nix's aiSearchContract pin (nix-config's infra/cloudflare/ai-search-contract.json,
+# fetched by pkgs.fetchurl at a fixed commit and hash) to the newest nix-config commit that
+# touched the file, as a PR. project-gate on that PR checks item metadata and the default
+# instance against the NEW contract, so an incompatible change goes red there instead of
+# waiting for someone to bump the pin by hand.
+#
+# Its own job, not a step in update-flake-lock.yml: that caller is a single `uses:` of the
+# shared reusable, which cannot take extra steps. The pin stays a fetchurl, not a flake input:
+# an input fetches the whole nix-config tree and `nix flake update` would move it silently.
+#
+# Same CI App as update-flake-lock (a PR opened with GITHUB_TOKEN starts no CI); skipped until
+# the repo's CI_BOT_CLIENT_ID variable exists. The bump PR is armed for auto-merge here: the
+# repo's auto-merge.yml arms only the operator's own PRs.
+on:
+  schedule:
+    - cron: "17 5 * * 1" # weekly, off the hour, after update-flake-lock (04:23)
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Report what would change; open no PR"
+        type: boolean
+        default: false
+
+concurrency:
+  group: bump-ai-search-contract
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    if: ${{ vars.CI_BOT_CLIENT_ID != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.CI_BOT_APP_PRIVATE_KEY }}
+          # Pushing the bump branch needs contents; opening and arming the PR needs pull-requests.
+          permission-contents: write
+          permission-pull-requests: write
+
+      # persist-credentials: false is safe: create-pull-request writes its own auth from `token`.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+
+      - id: bump
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: scripts/bump-ai-search-contract.sh
+
+      - if: steps.bump.outputs.changed == 'true'
+        run: git diff -- flake.nix
+
+      - id: pr
+        if: steps.bump.outputs.changed == 'true' && !inputs.dry-run
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          branch: bump/ai-search-contract
+          delete-branch: true
+          add-paths: flake.nix
+          commit-message: >-
+            flake: bump the aiSearchContract pin to kattakath/nix-config@${{ steps.bump.outputs.new }}
+          title: "flake: bump the AI Search contract pin to nix-config ${{ steps.bump.outputs.new }}"
+          body: |
+            nix-config changed `infra/cloudflare/ai-search-contract.json`:
+            https://github.com/kattakath/nix-config/compare/${{ steps.bump.outputs.old }}...${{ steps.bump.outputs.new }}
+
+            This moves the pinned commit and the fetchurl hash together. `project-gate` checks
+            item metadata and `DEFAULT_INSTANCE` against the new contract; a red gate means
+            ingest.py needs a change before this can land.
+
+      - if: steps.pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ steps.pr.outputs.pull-request-number }}
+        run: gh pr merge --squash --auto "$PR"
+
+      - if: steps.bump.outputs.changed == 'true' && inputs.dry-run
+        env:
+          OLD: ${{ steps.bump.outputs.old }}
+          NEW: ${{ steps.bump.outputs.new }}
+        run: |
+          echo "dry run: would open or update the bump PR for $OLD -> $NEW"
