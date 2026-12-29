@@ -91,6 +91,15 @@
               ./test_ingest.py
             ];
           };
+          # The AI Search instance contract (instance id + filterable fields), owned by
+          # nix-config, which declares the instance (infra/cloudflare/ai-search.nix reads
+          # this same file). PINNED to a commit and a hash: a fixed-output fetch is allowed
+          # in the sandbox, and a change there turns this gate red only when the pin moves.
+          aiSearchContract = pkgs.fetchurl {
+            url = "https://raw.githubusercontent.com/kattakath/nix-config/83d264f5297f69acc7de1082974b7255eb3da79c/infra/cloudflare/ai-search-contract.json";
+            hash = "sha256-WDW8IepCoMg3qdaxpC++drNkkGghU+OxrmU32aUpxRM=";
+          };
+
           snapshotSrc = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [
@@ -169,7 +178,8 @@
                   cp -R ${gateSrc}/. gate/
                   chmod -R u+w gate
                   cd gate
-                  python3 test_ingest.py
+                  # The suite asserts item metadata and the default instance against it.
+                  AI_SEARCH_CONTRACT=${aiSearchContract} python3 test_ingest.py
                   touch "$out"
                 '';
 

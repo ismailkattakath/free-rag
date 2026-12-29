@@ -11,7 +11,10 @@ Every page becomes one AI Search item. `ingest.py` builds it with `item_key()` a
 
 ## Filterable fields
 
-The instance can filter only on `corpus`, `source`, `url`, `repo` and `title`. Any other
+The instance's id and filterable fields are nix-config's to declare, in
+[`infra/cloudflare/ai-search-contract.json`](https://github.com/kattakath/nix-config/blob/main/infra/cloudflare/ai-search-contract.json).
+`flake.nix` pins that file to a nix-config commit, and `project-gate` fails unless every
+metadata key above is one of its fields and the default instance is its instance. Any other
 metadata key is stored but cannot be filtered. `collection` is not a field: it survives only
 as the name of a source list in `sources/` and its probe file in `probes/`.
 

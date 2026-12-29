@@ -278,6 +278,27 @@ def main() -> int:
             if v is not None:
                 os.environ[k] = v
 
+    # 8a. The instance contract belongs to nix-config (infra/cloudflare/
+    #     ai-search-contract.json, pinned in flake.nix). project-gate always passes
+    #     it, so the gate is never vacuous; a bare local run says it skipped.
+    contract_path = os.environ.get("AI_SEARCH_CONTRACT")
+    if contract_path:
+        with open(contract_path, encoding="utf-8") as fh:
+            contract = json.load(fh)
+        meta_keys = set(ingest.item_metadata(ingest.Page(url="u", title="t", text="x")))
+        check(
+            "contract: every metadata key is a filterable field of the instance",
+            meta_keys <= set(contract["fields"]),
+            f"extra={sorted(meta_keys - set(contract['fields']))}",
+        )
+        check(
+            "contract: DEFAULT_INSTANCE is the instance nix-config declares",
+            ingest.DEFAULT_INSTANCE == contract["instance"],
+            f"{ingest.DEFAULT_INSTANCE!r} != {contract['instance']!r}",
+        )
+    else:
+        print("  skip contract: AI_SEARCH_CONTRACT unset (project-gate sets it)")
+
     # 8b. ONE url-file grammar (ingest-parallel.sh shards `list-urls` output):
     #     indented comments are comments, whitespace goes, duplicates go.
     import contextlib
