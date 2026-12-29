@@ -1,7 +1,8 @@
 name: auto-merge
 
 # Thin caller of the shared kattakath/.github auto-merge workflow: arms squash auto-merge on a
-# same-repo, non-draft, non-Dependabot PR with the CI App's token, so the merge it makes still
+# same-repo, non-draft PR AUTHORED BY THE OPERATOR (matched by numeric id, vars.OPERATOR_ID; the
+# reusable's header is the one home of that rule) with the CI App's token, so the merge it makes still
 # starts push:main workflows. A fork's PR is never armed; a maintainer merges it after review.
 # Dependabot PRs are armed by arm-dependabot.yml. Skipped until the repo's CI_BOT_CLIENT_ID
 # variable exists (see arm-dependabot.yml).
