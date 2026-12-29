@@ -10,9 +10,12 @@ name: bump-ai-search-contract
 # shared reusable, which cannot take extra steps. The pin stays a fetchurl, not a flake input:
 # an input fetches the whole nix-config tree and `nix flake update` would move it silently.
 #
-# Same CI App as update-flake-lock (a PR opened with GITHUB_TOKEN starts no CI); skipped until
-# the repo's CI_BOT_CLIENT_ID variable exists. The bump PR is armed for auto-merge here: the
-# repo's auto-merge.yml arms only the operator's own PRs.
+# Same CI App as update-flake-lock (a PR opened with GITHUB_TOKEN starts no CI). FAILS CLOSED:
+# a missing CI_BOT_CLIENT_ID variable or CI_BOT_APP_PRIVATE_KEY secret fails the run with an
+# error naming it, never a quiet green skip. There is no context to skip for: the only
+# triggers are schedule and workflow_dispatch, which never run from a fork or as Dependabot.
+# The bump PR is armed for auto-merge here: the repo's auto-merge.yml arms only the operator's
+# own PRs.
 on:
   schedule:
     - cron: "17 5 * * 1" # weekly, off the hour, after update-flake-lock (04:23)
@@ -32,10 +35,25 @@ permissions:
 
 jobs:
   bump:
-    if: ${{ vars.CI_BOT_CLIENT_ID != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Require the CI App credentials
+        env:
+          CLIENT_ID: ${{ vars.CI_BOT_CLIENT_ID }}
+          HAS_KEY: ${{ secrets.CI_BOT_APP_PRIVATE_KEY != '' }}
+        run: |
+          missing=0
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error::repository variable CI_BOT_CLIENT_ID is not set: the weekly AI Search contract bump cannot run"
+            missing=1
+          fi
+          if [ "$HAS_KEY" != true ]; then
+            echo "::error::repository secret CI_BOT_APP_PRIVATE_KEY is not set: the weekly AI Search contract bump cannot run"
+            missing=1
+          fi
+          exit "$missing"
+
       - id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
