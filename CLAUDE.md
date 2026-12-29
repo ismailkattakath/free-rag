@@ -69,6 +69,10 @@ bench ([how-to § Benchmark retrieval](docs/how-to/add-a-collection.md#benchmark
 and compare the score AND the page each probe lands on with the previous run. A score that
 barely moves while the page changes is still a regression.
 
+**The `extract-snapshot` check catches an extractor move offline:** it re-extracts saved pages
+in `fixtures/extract/` and goes red on any difference, so a lock-bump PR that moves
+trafilatura stops there. Re-record only after the re-bench (`fixtures/extract/README.md`).
+
 **Each probe file's `# ai-search-baseline: mean X` line is the AI Search baseline**
 (recorded 2026-12-28), and `bench` prints its delta. The older numbers in `probes/*.txt` are
 pgvector cosine scores and do not compare. Update the line when a change is accepted.

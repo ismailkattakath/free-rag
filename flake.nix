@@ -91,6 +91,14 @@
               ./test_ingest.py
             ];
           };
+          snapshotSrc = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./ingest.py
+              ./check_extract.py
+              ./fixtures/extract
+            ];
+          };
         in
         {
           repoKit = {
@@ -164,6 +172,19 @@
                   python3 test_ingest.py
                   touch "$out"
                 '';
+
+            # GOES RED WHEN: the extractor's output changes on a saved page
+            # (check_extract.py; fixtures/extract/README.md). This is what turns a
+            # weekly flake.lock bump that moves trafilatura into a red PR instead of
+            # a silent change to every re-ingest, so the operator re-benches and
+            # re-ingests on purpose (operator decision 2026-12-28).
+            extract-snapshot = pkgs.runCommandLocal "extract-snapshot" { nativeBuildInputs = [ python ]; } ''
+              cp -R ${snapshotSrc}/. snap
+              chmod -R u+w snap
+              cd snap
+              python3 check_extract.py
+              touch "$out"
+            '';
           };
         };
     };
